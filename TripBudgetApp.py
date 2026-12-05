@@ -5,9 +5,6 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-# -----------------------------------------------------------------------------
-# Page Config & Mobile-First Styling
-# -----------------------------------------------------------------------------
 st.set_page_config(
     page_title="Trip Budget Tracker",
     page_icon="💳",
@@ -19,57 +16,106 @@ st.markdown(
     """
     <style>
     .block-container {
-        padding-top: 1.5rem;
-        padding-bottom: 4rem;
-        max-width: 680px;
+        padding-top: 0.75rem;
+        padding-bottom: 2.5rem;
+        padding-left: 0.85rem;
+        padding-right: 0.85rem;
+        max-width: 520px;
     }
-    .hero-card {
-        background: linear-gradient(145deg, #161822 0%, #1c1f2e 100%);
-        border: 1px solid #2b2f45;
-        border-radius: 16px;
-        padding: 20px;
-        margin-bottom: 16px;
-        color: #f4f4f6;
+    div[data-testid="stVerticalBlock"] {
+        gap: 0.45rem;
     }
-    .cat-card {
-        background: #161822;
-        border: 1px solid #272a3a;
-        border-radius: 14px;
-        padding: 14px;
-        margin-bottom: 10px;
-        color: #f4f4f6;
+    div[data-testid="stHorizontalBlock"] {
+        gap: 0.45rem;
     }
-    .cat-title {
-        font-size: 0.92rem;
-        font-weight: 700;
-        margin-bottom: 4px;
+    .top-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 2px;
     }
-    .cat-rem {
-        font-size: 1.35rem;
+    .trip-title {
+        font-size: 1.2rem;
         font-weight: 800;
+        color: #f4f4f6;
+        margin: 0;
+    }
+    .trip-meta {
+        font-size: 0.75rem;
+        color: #9ca3af;
+    }
+    .hero-compact {
+        background: #141722;
+        border: 1px solid #282c40;
+        border-radius: 12px;
+        padding: 11px 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .hero-label {
+        font-size: 0.68rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #9ca3af;
+    }
+    .hero-val {
+        font-size: 1.55rem;
+        font-weight: 800;
+        line-height: 1.1;
         font-variant-numeric: tabular-nums;
     }
-    .cat-sub {
-        font-size: 0.76rem;
-        color: #9ca3af;
-        margin-top: 2px;
+    .hero-side {
+        text-align: right;
+        font-size: 0.78rem;
+        color: #cbd5e1;
+        line-height: 1.35;
     }
-    .prog-bg {
+    .cat-compact {
+        background: #141722;
+        border: 1px solid #25293b;
+        border-radius: 11px;
+        padding: 9px 11px;
+    }
+    .cat-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #e5e7eb;
+    }
+    .cat-rem-sm {
+        font-size: 1.08rem;
+        font-weight: 800;
+        margin: 2px 0;
+        font-variant-numeric: tabular-nums;
+    }
+    .cat-cap {
+        font-size: 0.68rem;
+        color: #9ca3af;
+        font-variant-numeric: tabular-nums;
+    }
+    .bar-track {
         width: 100%;
-        height: 7px;
-        background: #252838;
+        height: 5px;
+        background: #232738;
         border-radius: 999px;
         overflow: hidden;
-        margin-top: 8px;
+        margin-top: 5px;
+    }
+    .exp-row {
+        background: #141722;
+        border: 1px solid #222638;
+        border-radius: 9px;
+        padding: 7px 10px;
+        margin-bottom: 4px;
     }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-# -----------------------------------------------------------------------------
-# Constants & Optional Local JSON Persistence
-# -----------------------------------------------------------------------------
 STATE_FILE = "trip_budget_state.json"
 
 CATEGORIES = {
@@ -128,13 +174,11 @@ if "initialized" not in st.session_state:
     for k, v in saved.items():
         st.session_state[k] = v
     st.session_state.editing_id = None
+    st.session_state.preset_amount = 0.0
     st.session_state.show_setup = not saved["configured"]
     st.session_state.initialized = True
 
 
-# -----------------------------------------------------------------------------
-# Helper Calculations & Spreadsheet Export Builders
-# -----------------------------------------------------------------------------
 def fmt_money(val: float) -> str:
     sign = "-" if val < 0 else ""
     return f"{sign}${abs(val):,.2f}"
@@ -149,22 +193,19 @@ def compute_summary() -> tuple[pd.DataFrame, float, float, float]:
             for e in st.session_state.expenses
             if e["category"] == key
         )
-        rem = budget - spent
         rows.append(
             {
                 "key": key,
-                "Category": f"{meta['icon']} {meta['label']}",
                 "CleanCategory": meta["label"],
                 "Budget": budget,
                 "Spent": spent,
-                "Remaining": rem,
+                "Remaining": budget - spent,
             }
         )
     df = pd.DataFrame(rows)
     tot_budget = float(df["Budget"].sum())
     tot_spent = float(df["Spent"].sum())
-    tot_rem = tot_budget - tot_spent
-    return df, tot_budget, tot_spent, tot_rem
+    return df, tot_budget, tot_spent, tot_budget - tot_spent
 
 
 def get_sorted_expenses_df() -> pd.DataFrame:
@@ -176,20 +217,20 @@ def get_sorted_expenses_df() -> pd.DataFrame:
         st.session_state.expenses,
         key=lambda x: (int(x.get("day", 1)), x.get("created_at", "")),
     )
-    records = []
-    for e in sorted_exps:
-        cat_label = CATEGORIES.get(e["category"], {}).get("label", e["category"])
-        records.append(
+    return pd.DataFrame(
+        [
             {
                 "ID": e["id"],
                 "Date/Time": e.get("timestamp", ""),
                 "Trip Day": f"Day {e.get('day', 1)}",
-                "Category": cat_label,
-                "Merchant/Note": e.get("note") or cat_label,
+                "Category": CATEGORIES.get(e["category"], {}).get("label", e["category"]),
+                "Merchant/Note": e.get("note")
+                or CATEGORIES.get(e["category"], {}).get("label", e["category"]),
                 "Amount": float(e["amount"]),
             }
-        )
-    return pd.DataFrame(records)
+            for e in sorted_exps
+        ]
+    )
 
 
 def build_csv_bytes(summary_df: pd.DataFrame, exp_df: pd.DataFrame) -> bytes:
@@ -198,7 +239,6 @@ def build_csv_bytes(summary_df: pd.DataFrame, exp_df: pd.DataFrame) -> bytes:
     buf.write(f"Trip Name,{st.session_state.trip_name}\n")
     buf.write(f"Trip Duration,{days} Day{'s' if days != 1 else ''}\n")
     buf.write(f"Exported At,{datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n")
-
     buf.write("CATEGORY BUDGET SUMMARY\n")
     out_sum = summary_df[["CleanCategory", "Budget", "Spent", "Remaining"]].rename(
         columns={"CleanCategory": "Category"}
@@ -214,20 +254,22 @@ def build_csv_bytes(summary_df: pd.DataFrame, exp_df: pd.DataFrame) -> bytes:
         ]
     )
     pd.concat([out_sum, tot_row], ignore_index=True).to_csv(buf, index=False)
-
     buf.write("\nITEMIZED EXPENSES\n")
     if exp_df.empty:
         buf.write("No expenses logged yet.\n")
     else:
         exp_df.drop(columns=["ID"]).to_csv(buf, index=False)
-
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
 
-def build_excel_bytes(summary_df: pd.DataFrame, exp_df: pd.DataFrame) -> bytes:
+def build_excel_bytes(summary_df: pd.DataFrame, exp_df: pd.DataFrame) -> bytes | None:
+    try:
+        import openpyxl  # noqa: F401
+    except ImportError:
+        return None
+
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        # Sheet 1: Summary
         out_sum = summary_df[["CleanCategory", "Budget", "Spent", "Remaining"]].rename(
             columns={"CleanCategory": "Category"}
         )
@@ -243,7 +285,6 @@ def build_excel_bytes(summary_df: pd.DataFrame, exp_df: pd.DataFrame) -> bytes:
         )
         full_sum = pd.concat([out_sum, tot_row], ignore_index=True)
         full_sum.to_excel(writer, sheet_name="Budget Summary", index=False, startrow=4)
-
         ws_sum = writer.sheets["Budget Summary"]
         ws_sum["A1"] = "Trip Name"
         ws_sum["B1"] = st.session_state.trip_name
@@ -252,7 +293,6 @@ def build_excel_bytes(summary_df: pd.DataFrame, exp_df: pd.DataFrame) -> bytes:
         ws_sum["A3"] = "Exported"
         ws_sum["B3"] = datetime.now().strftime("%Y-%m-%d %H:%M")
 
-        # Sheet 2: Expenses
         clean_exp = (
             exp_df.drop(columns=["ID"])
             if not exp_df.empty
@@ -261,76 +301,33 @@ def build_excel_bytes(summary_df: pd.DataFrame, exp_df: pd.DataFrame) -> bytes:
             )
         )
         clean_exp.to_excel(writer, sheet_name="Itemized Expenses", index=False)
-
     return output.getvalue()
 
 
 # -----------------------------------------------------------------------------
-# Setup / Edit Trip Screen
+# Compact Setup / Edit Trip View
 # -----------------------------------------------------------------------------
 if st.session_state.show_setup:
-    st.title("🎲 Trip Budget Setup")
-    st.caption("Configure your trip name, length, and spending limits per category.")
-
+    st.markdown("#### Trip Budget Setup")
     with st.form("trip_setup_form"):
-        trip_name_in = st.text_input(
-            "Trip Name",
-            value=st.session_state.trip_name,
-            placeholder="e.g., Vegas Weekend",
-        )
-        trip_days_in = st.number_input(
-            "Trip Duration (Days)",
-            min_value=1,
-            max_value=30,
-            value=int(st.session_state.trip_days),
-            step=1,
+        c_n, c_d = st.columns([2.5, 1])
+        trip_name_in = c_n.text_input("Trip Name", value=st.session_state.trip_name)
+        trip_days_in = c_d.number_input(
+            "Days", min_value=1, max_value=30, value=int(st.session_state.trip_days), step=1
         )
 
-        st.subheader("Category Allocations ($)")
-        col1, col2 = st.columns(2)
-        b_trans = col1.number_input(
-            "🚕 Transportation",
-            min_value=0.0,
-            value=float(st.session_state.budgets["transportation"]),
-            step=10.0,
-            format="%.2f",
-        )
-        b_food = col2.number_input(
-            "🍽️ Food",
-            min_value=0.0,
-            value=float(st.session_state.budgets["food"]),
-            step=10.0,
-            format="%.2f",
-        )
-        b_ent = col1.number_input(
-            "🎟️ Entertainment",
-            min_value=0.0,
-            value=float(st.session_state.budgets["entertainment"]),
-            step=10.0,
-            format="%.2f",
-        )
-        b_misc = col2.number_input(
-            "🛍️ Misc",
-            min_value=0.0,
-            value=float(st.session_state.budgets["misc"]),
-            step=10.0,
-            format="%.2f",
-        )
+        g1, g2 = st.columns(2)
+        b_trans = g1.number_input("🚕 Transport ($)", min_value=0.0, value=float(st.session_state.budgets["transportation"]), step=10.0, format="%.2f")
+        b_food = g2.number_input("🍽️ Food ($)", min_value=0.0, value=float(st.session_state.budgets["food"]), step=10.0, format="%.2f")
+        b_ent = g1.number_input("🎟️ Entertainment ($)", min_value=0.0, value=float(st.session_state.budgets["entertainment"]), step=10.0, format="%.2f")
+        b_misc = g2.number_input("🛍️ Misc ($)", min_value=0.0, value=float(st.session_state.budgets["misc"]), step=10.0, format="%.2f")
 
-        total_preview = b_trans + b_food + b_ent + b_misc
-        daily_preview = total_preview / max(1, int(trip_days_in))
-        st.info(
-            f"**Total Budget:** {fmt_money(total_preview)}  |  "
-            f"**Daily Pace:** {fmt_money(daily_preview)} / day"
-        )
+        tot_p = b_trans + b_food + b_ent + b_misc
+        st.caption(f"Total: **{fmt_money(tot_p)}**  •  Daily target: **{fmt_money(tot_p / max(1, int(trip_days_in)))}**/day")
 
-        c_save, c_cancel = st.columns([2, 1])
-        submitted = c_save.form_submit_button("Start Tracking →", use_container_width=True, type="primary")
-        canceled = (
-            c_cancel.form_submit_button("Cancel", use_container_width=True)
-            if st.session_state.configured
-            else False
-        )
+        b_save, b_cancel = st.columns([2, 1])
+        submitted = b_save.form_submit_button("Save & Track", type="primary", use_container_width=True)
+        canceled = b_cancel.form_submit_button("Cancel", use_container_width=True) if st.session_state.configured else False
 
         if submitted:
             st.session_state.trip_name = trip_name_in.strip() or "My Trip"
@@ -341,7 +338,6 @@ if st.session_state.show_setup:
                 "entertainment": float(b_ent),
                 "misc": float(b_misc),
             }
-            # Clamp any existing expenses if trip days were shortened
             for exp in st.session_state.expenses:
                 if int(exp.get("day", 1)) > st.session_state.trip_days:
                     exp["day"] = st.session_state.trip_days
@@ -353,201 +349,172 @@ if st.session_state.show_setup:
         if canceled:
             st.session_state.show_setup = False
             st.rerun()
-
     st.stop()
 
 
 # -----------------------------------------------------------------------------
-# Main Dashboard View
+# Compact Mobile Dashboard
 # -----------------------------------------------------------------------------
 summary_df, total_budget, total_spent, total_rem = compute_summary()
 days_count = st.session_state.trip_days
 daily_target = total_budget / max(1, days_count)
 
-# Header Bar
-h_left, h_right = st.columns([3, 1])
-with h_left:
-    st.markdown(f"### {st.session_state.trip_name}")
-    st.caption(
-        f"{days_count}-Day Trip  •  Daily Target: {fmt_money(daily_target)}/day"
+top_l, top_r = st.columns([3.5, 1])
+with top_l:
+    st.markdown(
+        f"<div class='top-bar'><span class='trip-title'>{st.session_state.trip_name}</span>"
+        f"<span class='trip-meta'>{days_count}d • {fmt_money(daily_target)}/d</span></div>",
+        unsafe_allow_html=True,
     )
-with h_right:
-    if st.button("⚙️ Edit Trip", use_container_width=True):
+with top_r:
+    if st.button("⚙️ Setup", use_container_width=True):
         st.session_state.show_setup = True
         st.rerun()
 
-# Hero Summary Card
 rem_color = "#f87171" if total_rem < 0 else ("#fbbf24" if total_budget > 0 and total_rem / total_budget <= 0.2 else "#34d399")
-pct_used = min(100.0, (total_spent / total_budget * 100.0)) if total_budget > 0 else (100.0 if total_spent > 0 else 0.0)
-
 st.markdown(
     f"""
-    <div class="hero-card">
-        <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.08em; color:#9ca3af;">
-            Total Remaining
+    <div class="hero-compact">
+        <div>
+            <div class="hero-label">Remaining</div>
+            <div class="hero-val" style="color:{rem_color};">{fmt_money(total_rem)}</div>
         </div>
-        <div style="font-size:2.3rem; font-weight:800; color:{rem_color}; line-height:1.15; margin:4px 0 12px 0;">
-            {fmt_money(total_rem)}
-        </div>
-        <div style="display:flex; justify-content:space-between; font-size:0.85rem; color:#d1d5db;">
-            <span>Spent: <strong>{fmt_money(total_spent)}</strong></span>
-            <span>Budget: <strong>{fmt_money(total_budget)}</strong></span>
-        </div>
-        <div class="prog-bg">
-            <div style="width:{pct_used:.1f}%; height:100%; background:{rem_color};"></div>
+        <div class="hero-side">
+            <div>Spent: <b>{fmt_money(total_spent)}</b></div>
+            <div>Budget: <b>{fmt_money(total_budget)}</b></div>
         </div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-# 2x2 Category Dashboard Cards
+# 2x2 Compact Category Grid
 cat_rows = summary_df.to_dict(orient="records")
-grid_cols = st.columns(2)
+r_top = st.columns(2)
+r_bot = st.columns(2)
+grid_slots = [r_top[0], r_top[1], r_bot[0], r_bot[1]]
+
 for idx, row in enumerate(cat_rows):
     meta = CATEGORIES[row["key"]]
-    b = row["Budget"]
-    s = row["Spent"]
-    r = row["Remaining"]
-    ratio = (s / b) if b > 0 else (1.0 if s > 0 else 0.0)
-    fill_pct = min(100.0, ratio * 100.0)
-
+    b, s, r = row["Budget"], row["Spent"], row["Remaining"]
+    pct = min(100.0, (s / b * 100.0)) if b > 0 else (100.0 if s > 0 else 0.0)
     if r < 0:
-        status_color = "#f87171"
-        sub_text = f"Over by {fmt_money(abs(r))} ({fmt_money(s)} / {fmt_money(b)})"
+        c_col = "#f87171"
     elif b > 0 and (r / b) <= 0.2:
-        status_color = "#fbbf24"
-        sub_text = f"{fmt_money(s)} spent of {fmt_money(b)}"
+        c_col = "#fbbf24"
     else:
-        status_color = meta["color"]
-        sub_text = f"{fmt_money(s)} spent of {fmt_money(b)}"
+        c_col = meta["color"]
 
-    with grid_cols[idx % 2]:
+    with grid_slots[idx]:
         st.markdown(
             f"""
-            <div class="cat-card">
-                <div class="cat-title">{meta['icon']} {meta['label']}</div>
-                <div class="cat-rem" style="color:{status_color};">{fmt_money(r)}</div>
-                <div class="cat-sub">{sub_text}</div>
-                <div class="prog-bg">
-                    <div style="width:{fill_pct:.1f}%; height:100%; background:{status_color};"></div>
-                </div>
+            <div class="cat-compact">
+                <div class="cat-head"><span>{meta['icon']} {meta['label']}</span><span>{pct:.0f}%</span></div>
+                <div class="cat-rem-sm" style="color:{c_col};">{fmt_money(r)}</div>
+                <div class="cat-cap">{fmt_money(s)} / {fmt_money(b)}</div>
+                <div class="bar-track"><div style="width:{pct:.1f}%; height:100%; background:{c_col};"></div></div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-st.divider()
-
-# -----------------------------------------------------------------------------
-# Log or Edit Expense Form
-# -----------------------------------------------------------------------------
+# Quick-Tap Preset Amount Buttons (Outside st.form for instant updates)
 editing_item = next(
     (e for e in st.session_state.expenses if e["id"] == st.session_state.editing_id),
     None,
 )
+cat_keys = list(CATEGORIES.keys())
 
-form_title = "✏️ Edit Expense" if editing_item else "➕ Log Expense"
-with st.expander(form_title, expanded=True):
-    cat_keys = list(CATEGORIES.keys())
-    default_cat_idx = (
-        cat_keys.index(editing_item["category"]) if editing_item else 1
+p1, p2, p3, p4 = st.columns(4)
+if p1.button("+$10", key="preset_10", use_container_width=True):
+    st.session_state.preset_amount = round(float(st.session_state.preset_amount) + 10.0, 2)
+    st.rerun()
+if p2.button("+$25", key="preset_25", use_container_width=True):
+    st.session_state.preset_amount = round(float(st.session_state.preset_amount) + 25.0, 2)
+    st.rerun()
+if p3.button("+$50", key="preset_50", use_container_width=True):
+    st.session_state.preset_amount = round(float(st.session_state.preset_amount) + 50.0, 2)
+    st.rerun()
+if p4.button("Clear", key="preset_clear", use_container_width=True):
+    st.session_state.preset_amount = 0.0
+    st.rerun()
+
+# Quick Log / Edit Expense Form
+default_cat_idx = cat_keys.index(editing_item["category"]) if editing_item else 1
+default_day = int(editing_item["day"]) if editing_item else 1
+default_amt = float(st.session_state.preset_amount)
+default_note = editing_item.get("note", "") if editing_item else ""
+
+with st.form("quick_expense_form", clear_on_submit=not bool(editing_item)):
+    f1, f2, f3 = st.columns([1.2, 1.4, 1])
+    amt_in = f1.number_input("Amount ($)", min_value=0.0, value=default_amt, step=1.0, format="%.2f")
+    cat_in = f2.selectbox(
+        "Category",
+        options=cat_keys,
+        index=default_cat_idx,
+        format_func=lambda k: f"{CATEGORIES[k]['icon']} {CATEGORIES[k]['label']}",
     )
-    default_day = int(editing_item["day"]) if editing_item else 1
-    default_amt = float(editing_item["amount"]) if editing_item else 0.0
-    default_note = editing_item.get("note", "") if editing_item else ""
+    day_in = f3.selectbox(
+        "Day",
+        options=list(range(1, days_count + 1)),
+        index=min(default_day - 1, days_count - 1),
+        format_func=lambda d: f"D{d}",
+    )
 
-    with st.form("expense_form", clear_on_submit=not bool(editing_item)):
-        f1, f2 = st.columns(2)
-        amt_in = f1.number_input(
-            "Amount ($)",
-            min_value=0.0,
-            value=default_amt,
-            step=1.0,
-            format="%.2f",
-        )
-        cat_in = f2.selectbox(
-            "Category",
-            options=cat_keys,
-            index=default_cat_idx,
-            format_func=lambda k: f"{CATEGORIES[k]['icon']} {CATEGORIES[k]['label']}",
-        )
+    n1, n2 = st.columns([2.4, 1.2])
+    note_in = n1.text_input("Note (optional)", value=default_note, placeholder="Tacos, Uber, Show...")
+    save_exp = n2.form_submit_button(
+        "Update" if editing_item else "+ Add",
+        type="primary",
+        use_container_width=True,
+    )
 
-        f3, f4 = st.columns([1, 2])
-        day_in = f3.selectbox(
-            "Trip Day",
-            options=list(range(1, days_count + 1)),
-            index=min(default_day - 1, days_count - 1),
-            format_func=lambda d: f"Day {d}",
-        )
-        note_in = f4.text_input(
-            "Merchant / Note (optional)",
-            value=default_note,
-            placeholder="e.g., Monorail pass, Tacos, Show tickets",
-        )
+    if editing_item and st.form_submit_button("Cancel Edit", use_container_width=True):
+        st.session_state.editing_id = None
+        st.session_state.preset_amount = 0.0
+        st.rerun()
 
-        btn_col1, btn_col2 = st.columns([2, 1])
-        save_exp = btn_col1.form_submit_button(
-            "Update Expense" if editing_item else "Save Expense",
-            type="primary",
-            use_container_width=True,
-        )
-        cancel_edit = (
-            btn_col2.form_submit_button("Cancel Edit", use_container_width=True)
-            if editing_item
-            else False
-        )
-
-        if save_exp:
-            if amt_in <= 0:
-                st.warning("Enter an amount greater than $0.00.")
+    if save_exp:
+        if amt_in <= 0:
+            st.toast("Enter an amount above $0.00")
+        else:
+            if editing_item:
+                editing_item["amount"] = round(float(amt_in), 2)
+                editing_item["category"] = cat_in
+                editing_item["day"] = int(day_in)
+                editing_item["note"] = note_in.strip()
+                st.session_state.editing_id = None
             else:
-                if editing_item:
-                    editing_item["amount"] = round(float(amt_in), 2)
-                    editing_item["category"] = cat_in
-                    editing_item["day"] = int(day_in)
-                    editing_item["note"] = note_in.strip()
-                    st.session_state.editing_id = None
-                else:
-                    now = datetime.now()
-                    st.session_state.expenses.append(
-                        {
-                            "id": f"exp_{int(now.timestamp() * 1000)}",
-                            "amount": round(float(amt_in), 2),
-                            "category": cat_in,
-                            "day": int(day_in),
-                            "note": note_in.strip(),
-                            "timestamp": now.strftime("%b %d, %I:%M %p"),
-                            "created_at": now.isoformat(),
-                        }
-                    )
-                save_state()
-                st.rerun()
-
-        if cancel_edit:
-            st.session_state.editing_id = None
+                now = datetime.now()
+                st.session_state.expenses.append(
+                    {
+                        "id": f"exp_{int(now.timestamp() * 1000)}",
+                        "amount": round(float(amt_in), 2),
+                        "category": cat_in,
+                        "day": int(day_in),
+                        "note": note_in.strip(),
+                        "timestamp": now.strftime("%b %d, %I:%M %p"),
+                        "created_at": now.isoformat(),
+                    }
+                )
+            st.session_state.preset_amount = 0.0
+            save_state()
             st.rerun()
 
-# -----------------------------------------------------------------------------
-# Expense History & Filters
-# -----------------------------------------------------------------------------
-st.subheader("Recent Expenses")
-
-if not st.session_state.expenses:
-    st.info("No expenses logged yet. Add your first expense above.")
-else:
+# Compact Expense History
+if st.session_state.expenses:
     flt1, flt2 = st.columns(2)
     day_filter = flt1.selectbox(
-        "Filter by Day",
+        "Day Filter",
         options=["ALL"] + list(range(1, days_count + 1)),
         format_func=lambda x: "All Days" if x == "ALL" else f"Day {x}",
+        label_visibility="collapsed",
     )
     cat_filter = flt2.selectbox(
-        "Filter by Category",
-        options=["ALL"] + list(CATEGORIES.keys()),
-        format_func=lambda x: "All Categories"
-        if x == "ALL"
-        else f"{CATEGORIES[x]['icon']} {CATEGORIES[x]['label']}",
+        "Category Filter",
+        options=["ALL"] + cat_keys,
+        format_func=lambda x: "All Categories" if x == "ALL" else f"{CATEGORIES[x]['icon']} {CATEGORIES[x]['label']}",
+        label_visibility="collapsed",
     )
 
     filtered = [
@@ -557,75 +524,70 @@ else:
         and (cat_filter == "ALL" or e["category"] == cat_filter)
     ]
 
-    if not filtered:
-        st.caption("No expenses match the selected filters.")
-    else:
-        for exp in filtered:
-            meta = CATEGORIES[exp["category"]]
-            title = exp["note"] if exp["note"] else meta["label"]
-            c_info, c_amt, c_edit, c_del = st.columns([4, 2, 1.2, 1])
+    for exp in filtered:
+        meta = CATEGORIES[exp["category"]]
+        title = exp["note"] if exp["note"] else meta["label"]
+        c_txt, c_val, c_ed, c_rm = st.columns([4.2, 2.0, 1.1, 0.9])
+        with c_txt:
+            st.markdown(
+                f"<div class='exp-row'><b>{meta['icon']} {title}</b><br>"
+                f"<span style='font-size:0.68rem; color:#9ca3af;'>D{exp['day']} • {exp['timestamp']}</span></div>",
+                unsafe_allow_html=True,
+            )
+        with c_val:
+            st.markdown(f"<div style='padding-top:11px; font-weight:700; font-size:0.88rem;'>-{fmt_money(exp['amount'])}</div>", unsafe_allow_html=True)
+        with c_ed:
+            if st.button("✎", key=f"ed_{exp['id']}", use_container_width=True):
+                st.session_state.editing_id = exp["id"]
+                st.session_state.preset_amount = float(exp["amount"])
+                st.rerun()
+        with c_rm:
+            if st.button("✕", key=f"rm_{exp['id']}", use_container_width=True):
+                st.session_state.expenses = [i for i in st.session_state.expenses if i["id"] != exp["id"]]
+                if st.session_state.editing_id == exp["id"]:
+                    st.session_state.editing_id = None
+                    st.session_state.preset_amount = 0.0
+                save_state()
+                st.rerun()
 
-            with c_info:
-                st.markdown(f"**{meta['icon']} {title}**")
-                st.caption(f"Day {exp['day']} • {meta['label']} • {exp['timestamp']}")
-            with c_amt:
-                st.markdown(f"**-{fmt_money(exp['amount'])}**")
-            with c_edit:
-                if st.button("Edit", key=f"edit_{exp['id']}", use_container_width=True):
-                    st.session_state.editing_id = exp["id"]
-                    st.rerun()
-            with c_del:
-                if st.button("✕", key=f"del_{exp['id']}", use_container_width=True):
-                    st.session_state.expenses = [
-                        item
-                        for item in st.session_state.expenses
-                        if item["id"] != exp["id"]
-                    ]
-                    if st.session_state.editing_id == exp["id"]:
-                        st.session_state.editing_id = None
-                    save_state()
-                    st.rerun()
-
-# -----------------------------------------------------------------------------
-# Spreadsheet Export & Reset Controls
-# -----------------------------------------------------------------------------
-st.divider()
-st.subheader("📤 Export & Data")
-
+# Compact Export & Reset Row
 exp_df = get_sorted_expenses_df()
-safe_slug = "".join(
-    ch.lower() if ch.isalnum() else "_" for ch in st.session_state.trip_name
-).strip("_") or "trip_expenses"
+safe_slug = "".join(ch.lower() if ch.isalnum() else "_" for ch in st.session_state.trip_name).strip("_") or "trip_expenses"
+excel_bytes = build_excel_bytes(summary_df, exp_df)
 
-ex1, ex2 = st.columns(2)
+ex1, ex2, ex3 = st.columns([1.4, 1.4, 1])
 with ex1:
     st.download_button(
-        label="Download CSV (.csv)",
+        "CSV",
         data=build_csv_bytes(summary_df, exp_df),
         file_name=f"{safe_slug}.csv",
         mime="text/csv",
         use_container_width=True,
     )
 with ex2:
-    st.download_button(
-        label="Download Excel (.xlsx)",
-        data=build_excel_bytes(summary_df, exp_df),
-        file_name=f"{safe_slug}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-    )
-
-with st.expander("Danger Zone: Clear or Reset"):
-    r1, r2 = st.columns(2)
-    if r1.button("Clear All Expenses", use_container_width=True):
-        st.session_state.expenses = []
-        st.session_state.editing_id = None
-        save_state()
-        st.rerun()
-    if r2.button("Reset Entire Trip", use_container_width=True):
-        st.session_state.expenses = []
-        st.session_state.editing_id = None
-        st.session_state.configured = False
-        st.session_state.show_setup = True
-        save_state()
-        st.rerun()
+    if excel_bytes is not None:
+        st.download_button(
+            "Excel",
+            data=excel_bytes,
+            file_name=f"{safe_slug}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
+    else:
+        st.button("Excel N/A", disabled=True, use_container_width=True, help="Install openpyxl for .xlsx")
+with ex3:
+    with st.popover("Reset"):
+        if st.button("Clear Expenses", use_container_width=True):
+            st.session_state.expenses = []
+            st.session_state.editing_id = None
+            st.session_state.preset_amount = 0.0
+            save_state()
+            st.rerun()
+        if st.button("New Trip", use_container_width=True):
+            st.session_state.expenses = []
+            st.session_state.editing_id = None
+            st.session_state.preset_amount = 0.0
+            st.session_state.configured = False
+            st.session_state.show_setup = True
+            save_state()
+            st.rerun()
